@@ -225,9 +225,11 @@ def parse_esp32_message(text: str):
 
     if "Malam Tiba" in text:
         updates["is_dark"] = True
+        updates["lampu_jalan"] = True
 
     elif "Pagi Tiba" in text:
         updates["is_dark"] = False
+        updates["lampu_jalan"] = False
 
 
     # --------------------------------------------------------
