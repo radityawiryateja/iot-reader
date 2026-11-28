@@ -135,9 +135,8 @@ def get_current_state(device):
             )
             return None
 
-        return bool(
-            result.data[0].get(device, False)
-        )
+        state = result.data[0].get(device)
+        return state if isinstance(state, bool) else None
 
     except Exception as e:
         print(
@@ -167,7 +166,7 @@ def update_device_command_completed(
             .eq("desired_state", desired_state)
             .in_(
                 "status",
-                ["pending", "sending", "sent"]
+                ["sending", "sent"]
             )
             .execute()
         )
@@ -404,7 +403,7 @@ async def process_dashboard_commands():
     """
     Bridge:
 
-    Dashboard
+    Dashboard (tombol atau hasil pengenalan suara)
         ↓
     device_commands
         ↓
@@ -456,9 +455,17 @@ async def process_dashboard_commands():
 
                 device = command["device"]
 
-                desired = bool(
-                    command["desired_state"]
-                )
+                # Tombol dan mikrofon mengirim target boolean yang sama.
+                desired = command.get("desired_state")
+                if not isinstance(desired, bool):
+                    (
+                        supabase.table("device_commands")
+                        .update({"status": "failed", "error_message": "Target perangkat harus true atau false."})
+                        .eq("id", command_id)
+                        .eq("status", "pending")
+                        .execute()
+                    )
+                    continue
 
 
                 print(
@@ -577,6 +584,9 @@ async def process_dashboard_commands():
                 # KIRIM COMMAND KE TELEGRAM
                 # ------------------------------------------------
 
+                if not sending_result.data:
+                    continue
+
                 try:
 
                     sent = await app.send_message(
@@ -598,6 +608,7 @@ async def process_dashboard_commands():
                             "telegram_message_id": sent.id,
                         })
                         .eq("id", command_id)
+                        .eq("status", "sending")
                         .execute()
                     )
 
