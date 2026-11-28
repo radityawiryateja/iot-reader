@@ -111,42 +111,8 @@ def now_utc():
     return datetime.now(timezone.utc).isoformat()
 
 
-def get_current_state(device):
-    """
-    Mengambil status aktual device dari smart_city_state.
-
-    Tidak menggunakan .single() supaya tidak muncul error:
-    'Cannot coerce the result to a single JSON object'
-    """
-
-    try:
-        result = (
-            supabase
-            .table("smart_city_state")
-            .select(device)
-            .eq("id", 1)
-            .limit(1)
-            .execute()
-        )
-
-        if not result.data:
-            print(
-                f"[WARN] smart_city_state dengan id=1 tidak ditemukan."
-            )
-            return None
-
-        state = result.data[0].get(device)
-        return state if isinstance(state, bool) else None
-
-    except Exception as e:
-        print(
-            f"[ERROR] Gagal membaca state {device}: {e}"
-        )
-        return None
-
-
 def update_device_command_completed(
-    device,
+    command_id, device,
     desired_state
 ):
     """
@@ -162,6 +128,7 @@ def update_device_command_completed(
                 "status": "completed",
                 "completed_at": now_utc(),
             })
+            .eq("id", command_id)
             .eq("device", device)
             .eq("desired_state", desired_state)
             .in_(
@@ -371,13 +338,17 @@ async def telegram_to_supabase(client, message):
         # COMPLETE COMMAND
         # ----------------------------------------------------
 
+        tag = text.splitlines()[-1]
+        if not tag.startswith("cmd="):
+            return
+
         for device, actual_state in updates.items():
 
             if device not in COMMANDS:
                 continue
 
             update_device_command_completed(
-                device,
+                tag[4:], device,
                 actual_state
             )
 
@@ -505,66 +476,6 @@ async def process_dashboard_commands():
 
 
                 # ------------------------------------------------
-                # AMBIL STATUS AKTUAL
-                # ------------------------------------------------
-
-                actual = get_current_state(device)
-
-
-                # Kalau database tidak bisa dibaca,
-                # jangan kirim command ke ESP32.
-                if actual is None:
-
-                    (
-                        supabase
-                        .table("device_commands")
-                        .update({
-                            "status": "failed",
-                            "error_message": (
-                                "Gagal membaca "
-                                "smart_city_state."
-                            )
-                        })
-                        .eq("id", command_id)
-                        .execute()
-                    )
-
-                    continue
-
-
-                print(
-                    f"[STATE] {device}: "
-                    f"actual={actual}, "
-                    f"desired={desired}"
-                )
-
-
-                # ------------------------------------------------
-                # SUDAH SESUAI
-                # ------------------------------------------------
-
-                if actual == desired:
-
-                    (
-                        supabase
-                        .table("device_commands")
-                        .update({
-                            "status": "completed",
-                            "completed_at": now_utc(),
-                        })
-                        .eq("id", command_id)
-                        .execute()
-                    )
-
-                    print(
-                        f"[SKIP] {device} sudah "
-                        f"sesuai dengan desired state."
-                    )
-
-                    continue
-
-
-                # ------------------------------------------------
                 # STATUS SENDING
                 # ------------------------------------------------
 
@@ -591,7 +502,7 @@ async def process_dashboard_commands():
 
                     sent = await app.send_message(
                         GROUP_CHAT_ID,
-                        telegram_command
+                        f"{telegram_command}_{'on' if desired else 'off'} cmd={command_id}"
                     )
 
 
