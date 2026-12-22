@@ -84,6 +84,8 @@ COMMANDS = {
     "jemuran": "/jemuran",
     "lampu_rumah": "/LampuRumah",
     "lampu_jalan": "/LampuJalan",
+    # Aksi sesaat: ESP32 meneruskan BELL melalui Serial2 ke Wemos.
+    "bel": "/Bel",
 }
 
 # Kolom yang merupakan perangkat (bukan sensor kondisi)
@@ -388,11 +390,15 @@ async def process_dashboard_commands():
                     print(f"[ERROR] Device tidak didukung: {device}")
                     continue
 
-                # Kirim target eksplisit (_on / _off)
-                suffix = "on" if desired else "off"
-                telegram_command = (
-                    f"{telegram_command.lower()}_{suffix}@{ESP32_BOT_USERNAME}"
-                )
+                # Bel adalah aksi sesaat: kirim /Bel tanpa suffix _on/_off.
+                # ESP32 kemudian meneruskan "BELL\n" melalui Serial2 ke Wemos.
+                if device == "bel":
+                    telegram_command = f"{telegram_command}@{ESP32_BOT_USERNAME}"
+                else:
+                    suffix = "on" if desired else "off"
+                    telegram_command = (
+                        f"{telegram_command.lower()}_{suffix}@{ESP32_BOT_USERNAME}"
+                    )
 
                 # STATUS SENDING (klaim command agar tidak dobel)
                 sending_result = (
@@ -413,14 +419,20 @@ async def process_dashboard_commands():
                         telegram_command
                     )
 
+                    # Bel adalah aksi sesaat, bukan status ON/OFF.
+                    # Setelah /Bel terkirim, ESP32 meneruskan BELL ke Wemos.
+                    sent_update = {
+                        "status": "completed" if device == "bel" else "sent",
+                        "sent_at": now_utc(),
+                        "telegram_message_id": sent.id,
+                    }
+                    if device == "bel":
+                        sent_update["completed_at"] = now_utc()
+
                     (
                         supabase
                         .table("device_commands")
-                        .update({
-                            "status": "sent",
-                            "sent_at": now_utc(),
-                            "telegram_message_id": sent.id,
-                        })
+                        .update(sent_update)
                         .eq("id", command_id)
                         .eq("status", "sending")
                         .execute()
@@ -477,6 +489,10 @@ async def main():
     print("   /jemuran")
     print("   /LampuRumah")
     print("   /LampuJalan")
+    print("   /Bel       (ESP32 -> Serial2 -> Wemos)")
+    print()
+    print(" Wemos: traffic light otomatis dari ultrasonic + tombol lokal.")
+    print("        Bel dibunyikan saat ESP32 menerima sinyal BELL.")
     print()
     print("==============================================")
     print()
